@@ -1,0 +1,145 @@
+{
+  "info": {
+    "name": "Xerin Store Integration Lab",
+    "description": "Local store API + Xerin integration endpoints. Run 'Admin login' first; it stores {{token}} automatically.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8000/api" },
+    { "key": "token", "value": "" },
+    { "key": "productSlug", "value": "studio-wireless-headphones" },
+    { "key": "productId", "value": "1" },
+    { "key": "orderNumber", "value": "" }
+  ],
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      { "key": "key", "value": "Authorization", "type": "string" },
+      { "key": "value", "value": "Token {{token}}", "type": "string" },
+      { "key": "in", "value": "header", "type": "string" }
+    ]
+  },
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Admin login",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.collectionVariables.set('token', pm.response.json().token);"] } }],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/login/",
+            "body": { "mode": "raw", "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"ChangeMe-Admin-2026\"\n}" }
+          }
+        },
+        { "name": "Current user", "request": { "method": "GET", "url": "{{baseUrl}}/auth/me/" } }
+      ]
+    },
+    {
+      "name": "Storefront",
+      "item": [
+        { "name": "Store settings", "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{baseUrl}}/settings/" } },
+        { "name": "Categories", "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{baseUrl}}/categories/" } },
+        { "name": "List products (filters)", "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{baseUrl}}/products/?search=&category=&min_price=&max_price=&ordering=price" } },
+        { "name": "Product detail", "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{baseUrl}}/products/{{productSlug}}/" } },
+        { "name": "Related products", "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{baseUrl}}/products/{{productSlug}}/related/" } },
+        {
+          "name": "Checkout (Cash on Delivery)",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.collectionVariables.set('orderNumber', pm.response.json().number);"] } }],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/checkout/",
+            "body": { "mode": "raw", "raw": "{\n  \"full_name\": \"Asha Juma\",\n  \"email\": \"asha@example.com\",\n  \"phone\": \"+255712345678\",\n  \"address\": \"Plot 12, Msasani\",\n  \"region\": \"Dar es Salaam\",\n  \"district\": \"Kinondoni\",\n  \"instructions\": \"\",\n  \"payment_method\": \"cod\",\n  \"items\": [{ \"product_id\": {{productId}}, \"quantity\": 1 }]\n}" }
+          }
+        },
+        { "name": "Order confirmation lookup", "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{baseUrl}}/orders/{{orderNumber}}/?email=asha@example.com" } }
+      ]
+    },
+    {
+      "name": "Admin",
+      "item": [
+        { "name": "Dashboard stats", "request": { "method": "GET", "url": "{{baseUrl}}/admin/stats/" } },
+        { "name": "List products", "request": { "method": "GET", "url": "{{baseUrl}}/admin/products/?status=&search=" } },
+        {
+          "name": "Create product",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/admin/products/",
+            "body": { "mode": "raw", "raw": "{\n  \"sku\": \"PM-001\",\n  \"name\": \"Postman Test Product\",\n  \"description\": \"Created from Postman\",\n  \"price\": \"25000.00\",\n  \"quantity\": 10,\n  \"status\": \"draft\"\n}" }
+          }
+        },
+        {
+          "name": "Update product",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/admin/products/{{productId}}/",
+            "body": { "mode": "raw", "raw": "{\n  \"price\": \"24000.00\"\n}" }
+          }
+        },
+        {
+          "name": "Upload product image",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/admin/products/{{productId}}/images/",
+            "body": { "mode": "formdata", "formdata": [{ "key": "image", "type": "file", "src": "" }] }
+          }
+        },
+        { "name": "Delete product", "request": { "method": "DELETE", "url": "{{baseUrl}}/admin/products/{{productId}}/" } },
+        { "name": "Categories", "request": { "method": "GET", "url": "{{baseUrl}}/admin/categories/" } },
+        { "name": "Orders (filters)", "request": { "method": "GET", "url": "{{baseUrl}}/admin/orders/?status=&search=&date_from=&date_to=" } },
+        {
+          "name": "Update order status",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/admin/orders/1/",
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"confirmed\"\n}" }
+          }
+        },
+        { "name": "Customers", "request": { "method": "GET", "url": "{{baseUrl}}/admin/customers/" } },
+        { "name": "Store settings", "request": { "method": "GET", "url": "{{baseUrl}}/admin/settings/" } }
+      ]
+    },
+    {
+      "name": "Xerin integration",
+      "item": [
+        { "name": "Integration status", "request": { "method": "GET", "url": "{{baseUrl}}/integration/status/" } },
+        { "name": "Test connection (LIVE)", "request": { "method": "POST", "url": "{{baseUrl}}/integration/test-connection/" } },
+        { "name": "Retrieve Xerin products (LIVE)", "request": { "method": "POST", "url": "{{baseUrl}}/integration/products/fetch/" } },
+        { "name": "Push product to Xerin (LIVE)", "request": { "method": "POST", "url": "{{baseUrl}}/integration/products/{{productId}}/push/" } },
+        { "name": "Allowed endpoints", "request": { "method": "GET", "url": "{{baseUrl}}/integration/endpoints/" } },
+        {
+          "name": "Workspace request (allowlisted only)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/integration/request/",
+            "body": { "mode": "raw", "raw": "{\n  \"method\": \"GET\",\n  \"path\": \"/products\",\n  \"headers\": {},\n  \"body\": null\n}" }
+          }
+        },
+        { "name": "Run MOCK suite", "request": { "method": "POST", "url": "{{baseUrl}}/integration/mock-suite/" } },
+        { "name": "Test history", "request": { "method": "GET", "url": "{{baseUrl}}/integration/results/?result=&mode=&category=&search=" } },
+        { "name": "Webhook events", "request": { "method": "GET", "url": "{{baseUrl}}/integration/webhooks/" } },
+        {
+          "name": "Webhook receiver (needs valid HMAC header)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Xerin-Signature", "value": "sha256=<hex hmac of body>" }
+            ],
+            "url": "{{baseUrl}}/webhooks/xerin/",
+            "body": { "mode": "raw", "raw": "{\"id\":\"evt_1\",\"type\":\"order.updated\"}" }
+          }
+        }
+      ]
+    }
+  ]
+}
