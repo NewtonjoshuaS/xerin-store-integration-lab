@@ -141,4 +141,4 @@ postman/                  Postman collection
 - Customer accounts (sign-up/login for shoppers) are not built; checkout is guest checkout.
 - Newsletter form shows a confirmation but does not store sign-ups (no email provider).
 - Delivery fee is fixed at zero; no tax rules.
-- Docker files are provided but were not run in the build environment (Docker was not installed there).
+- Docker files are provided but were not run in the build environment .
