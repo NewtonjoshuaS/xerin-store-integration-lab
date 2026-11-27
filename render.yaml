@@ -1,11 +1,13 @@
 # Render Blueprint for the Django backend.
 # Render dashboard -> New -> Blueprint -> pick this repository. Fill in the values marked sync: false.
-# The database is Supabase PostgreSQL (DATABASE_URL); see docs/DEPLOYMENT.md.
+# The database is an external PostgreSQL (Neon or Supabase) given as DATABASE_URL; see docs/DEPLOYMENT.md.
 services:
   - type: web
     name: xerin-store-api
     runtime: python
     plan: free
+    # Keep the API next to the database (Neon AWS Europe Central 1 / Frankfurt) and close to Tanzania.
+    region: frankfurt
     rootDir: backend
     buildCommand: >-
       pip install -r requirements.txt &&
@@ -21,7 +23,7 @@ services:
         value: "false"
       - key: DJANGO_SECRET_KEY
         generateValue: true
-      # Supabase Session pooler URI (port 5432) with ?sslmode=require
+      # Neon connection string (pooling off), or a Supabase Session pooler URI; must include sslmode=require
       - key: DATABASE_URL
         sync: false
       # Your Vercel URL, e.g. https://xerin-store.vercel.app (comma-separate several)
