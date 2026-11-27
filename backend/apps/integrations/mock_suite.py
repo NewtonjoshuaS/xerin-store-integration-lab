@@ -24,8 +24,8 @@ class FakeResp:
         return self._body
 
 
-MOCK_CFG = {**settings.XERIN, "BASE_URL": "https://mock.xerin.invalid", "CLIENT_ID": "mock-id",
-            "CLIENT_SECRET": "mock-secret", "ACCESS_TOKEN": "", "ENVIRONMENT": "sandbox"}
+MOCK_CFG = {**settings.XERIN, "BASE_URL": "https://mock.xerin.invalid", "API_KEY": "mock-key",
+            "API_SECRET": "mock-secret", "CLIENT_ID": "", "CLIENT_SECRET": "", "ENVIRONMENT": "sandbox"}
 
 
 def _record(name, category, passed, detail, start):
@@ -62,28 +62,31 @@ def run_mock_suite():
         cache.delete(MockModeClient.token_cache_key)
         results.append(_record(name, category, ok, detail, start))
 
-    def auth_ok():
-        with mock.patch("requests.request", return_value=FakeResp(200, {"access_token": "abc", "expires_in": 3600})):
-            tok = _quiet_client().authenticate()
-        return tok["access_token"] == "abc", "Token parsed and cached from simulated OAuth response."
+    def ping_ok():
+        with mock.patch("requests.request", return_value=FakeResp(200, {"ok": True})) as m:
+            res = _quiet_client().ping()
+        h = m.call_args.kwargs["headers"]
+        ok = (res.result == "PASSED" and m.call_args.args[1].endswith("/ping")
+              and h["X-API-Key"] == "mock-key" and h["X-API-Secret"] == "mock-secret")
+        return ok, "GET /ping sent with X-API-Key / X-API-Secret headers; 200 recorded as PASSED."
 
-    def auth_fail():
-        with mock.patch("requests.request", return_value=FakeResp(401, {"error": "invalid_client"})):
-            try:
-                _quiet_client().authenticate()
-                return False, "Expected failure was not raised."
-            except RuntimeError:
-                return True, "HTTP 401 from token endpoint correctly reported as failure."
+    def ping_401():
+        with mock.patch("requests.request", return_value=FakeResp(401, {"detail": "invalid key"})):
+            res = _quiet_client().ping()
+        return res.result == "FAILED" and "401" in res.error, f"HTTP 401 reported as failure: {res.error}"
 
-    def product_create():
-        responses = [FakeResp(200, {"access_token": "abc", "expires_in": 3600}), FakeResp(201, {"id": "X-1"})]
-        with mock.patch("requests.request", side_effect=responses):
-            res, resp = _quiet_client().create_product({"name": "Test"})
-        return res.result == "PASSED" and resp.json()["id"] == "X-1", "Simulated create returned id X-1."
+    def product_upsert():
+        payload = {"external_id": "1", "name": "Test", "price": 1000}
+        with mock.patch("requests.request", return_value=FakeResp(200, {"status": "synced"})) as m:
+            res, _ = _quiet_client().upsert_product(payload, idempotency_key="k-1")
+        ok = (res.result == "PASSED" and m.call_args.args[0] == "POST"
+              and m.call_args.kwargs["headers"]["Idempotency-Key"] == "k-1")
+        return ok, "POST /products upsert sent with Idempotency-Key."
 
     def redaction():
-        r = redact({"client_secret": "s", "nested": {"access_token": "t"}, "name": "ok"})
-        ok = r["client_secret"] == "***REDACTED***" and r["nested"]["access_token"] == "***REDACTED***"
+        r = redact({"X-API-Secret": "s", "X-API-Key": "k", "nested": {"access_token": "t"}, "name": "ok"})
+        ok = (r["X-API-Secret"] == r["X-API-Key"] == r["nested"]["access_token"] == "***REDACTED***"
+              and r["name"] == "ok")
         return ok, "Secrets are redacted before logging."
 
     def webhook_sig():
@@ -92,9 +95,9 @@ def run_mock_suite():
         bad = verify_signature("k", body, "deadbeef")
         return good and not bad, "Valid HMAC accepted, invalid HMAC rejected."
 
-    case("OAuth token parsing", "auth", auth_ok)
-    case("OAuth failure handling", "auth", auth_fail)
-    case("Product create flow", "products", product_create)
+    case("Ping with API key headers", "auth", ping_ok)
+    case("Invalid credentials handling", "auth", ping_401)
+    case("Product upsert flow", "products", product_upsert)
     case("Secret redaction", "auth", redaction)
     case("Webhook signature verification", "webhooks", webhook_sig)
     return results
