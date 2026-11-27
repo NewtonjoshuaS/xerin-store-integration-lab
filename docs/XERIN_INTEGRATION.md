@@ -1,72 +1,112 @@
-# Xerin Market integration — design and verification status
+# Xerin Market integration: design and verification status
 
-## Documentation status (checked 2026-11-26)
+## Source
 
-| URL supplied in the brief | Result |
+The adapter follows the official **Xerin Universal Commerce API v1** developer documentation, which a Xerin
+developer supplied directly. The two public doc URLs in the original brief had returned HTTP 404.
+
+* **Base URL:** `https://api.xerinmarketplace.com/api-hub/v1/integrations`
+* **Onboarding:** in Xerin, go to Integrations → Custom store and enter the site URL. Xerin issues an API key and
+  a secret. The secret is **shown once**.
+* **Verification:** call `GET /ping` with the credentials. A successful ping marks the store as verified in Xerin.
+
+**Live status:** no live call has been made yet, because no credentials were available when this was built. All
+behaviour is covered by MOCK tests that simulate HTTP.
+
+## Authentication
+
+Every request carries these headers:
+
+| Header | Value |
 |---|---|
-| `https://api.xerinmarketplace.com/api-hub/v1` | HTTP 404 Not Found |
-| `https://api.xerinmarketplace.com/api/v1` | HTTP 404 Not Found |
+| `X-API-Key` | Public API key (`XERIN_API_KEY`) |
+| `X-API-Secret` | API secret (`XERIN_API_SECRET`), **server-side only** |
 
-Neither page could be read, so **no Xerin endpoint, auth flow, schema, pagination rule, rate limit or webhook
-signing scheme has been verified**. Everything below is a configurable adapter built from the examples in the
-project brief (`POST /oauth/token`, `GET /products`). No result in this project claims a live Xerin call worked
-unless the real Xerin server returned a 2xx response.
+OAuth 2.0 client credentials are also accepted for partner integrations. The token path is not given in the docs,
+so `XERIN_TOKEN_PATH` (default `/oauth/token`) is an assumption, used only when API key + secret are absent. If the
+secret leaks, disconnect the store in Xerin Integrations and register it again. The credentials rotate.
 
-## Architecture
+## Endpoints (all in the workspace allowlist)
 
-```
-Browser ──> Django /api/integration/*  (staff only)
-                 │
-                 ├─ apps/integrations/xerin/client.py     XerinClient: auth, HTTP, timing, redaction, logging
-                 ├─ apps/integrations/xerin/endpoints.py  Allowlist for the API workspace (no free proxy)
-                 ├─ apps/integrations/sync.py             Local-first product sync + mapping table
-                 ├─ apps/integrations/webhooks.py         Signed webhook receiver with de-duplication
-                 └─ apps/integrations/mock_suite.py       MOCK tests (simulated HTTP, mode=MOCK)
-```
+| Method | Path | Scope | Used by |
+|---|---|---|---|
+| GET | `/ping` | | **Ping Xerin** button, `/api/integration/test-connection/` |
+| POST | `/products` | products:write | Product push (upsert by `external_id`, with `Idempotency-Key`) |
+| POST | `/products/bulk` | products:write | `XerinClient.bulk_products` (≤100 items) |
+| GET | `/products/{external_id}` | products:read | **Check sync status**, `/api/integration/products/status/` |
+| PUT | `/products/{external_id}` | products:write | `XerinClient.update_product` (partial update) |
+| PUT | `/inventory` | inventory:write | `XerinClient.set_inventory` |
+| POST | `/inventory/bulk` | inventory:write | Workspace |
+| POST | `/orders/events` | orders:write | Workspace (accepted, shipped, delivered, cancelled) |
+| POST / GET | `/webhooks` | webhooks:write / read | Workspace (register / list) |
+| DELETE | `/webhooks/{id}` | webhooks:write | Workspace |
+| GET | `/webhooks/{id}/deliveries` | webhooks:read | Workspace |
 
-* Credentials live only in server environment variables. `/api/integration/status/` returns booleans
-  ("is it set?"), never values.
-* Every outbound request is stored in `ApiTestResult` with secret fields redacted
-  (`authorization`, `client_secret`, `access_token`, `refresh_token`, `password`, `token`, `api_key`, cookies).
-* `XERIN_ENVIRONMENT=production` is refused unless `XERIN_ALLOW_PRODUCTION=true`.
+Xerin has **no "list all products" endpoint**. Retrieval is per product by `external_id`.
+
+## Product mapping (local → Xerin schema)
+
+| Xerin field | Local source |
+|---|---|
+| `external_id` (required) | Local product primary key (string) |
+| `name` (required, ≤255) | `Product.name` |
+| `price` (required, number) | `compare_at_price` when it is higher than `price` (the original price), otherwise `price` |
+| `sale_price` | `price`, only when the product is discounted |
+| `sku` (≤100) | `Product.sku` |
+| `description` | `Product.description` |
+| `currency` | `XERIN_CURRENCY` (default `TZS`) |
+| `stock` | `Product.quantity` |
+| `category` (≤160) | Category name |
+| `images` (≤20 public URLs) | Image URLs. Uploaded files are included only when `PUBLIC_MEDIA_BASE_URL` is set. |
+
+## Product sync flow
+
+1. The admin saves a product. This is a local DB write that never depends on Xerin.
+2. `XerinProductMapping` is created or marked `pending`.
+3. The admin clicks the sync icon (Products table), which calls `POST /api/integration/products/{id}/push/`.
+4. The config is checked. If something is missing, `NOT CONFIGURED` is recorded and nothing is sent.
+5. `POST /products` is sent with `Idempotency-Key: product-{id}-{sha256(payload)}`. Retrying an unchanged
+   product reuses the key, so Xerin returns the stored response. A changed product gets a new key.
+6. On 2xx the mapping status becomes `synced` with `xerin_id = external_id`. Otherwise it becomes `failed`, and the
+   documented error meaning is kept for retry.
+7. The local product is never altered or deleted because of a sync failure.
+
+## Errors (documented)
+
+| Code | Meaning |
+|---|---|
+| 400 | Validation error (the detail lists the bad field) |
+| 401 | Missing or invalid API key / secret |
+| 403 | Credential valid but missing the required scope |
+| 404 | Product or webhook not found (external_id not synced yet) |
+| 422 | `product_rejected`: payload valid but failed store rules |
+| 429 | Rate limited: back off and retry with the same Idempotency-Key |
+
+## Webhooks
+
+* **Receiver:** `POST /api/webhooks/xerin/`. Register its public URL in Xerin with `POST /webhooks`.
+* **Signature:** hex HMAC-SHA256 of the raw body using `XERIN_WEBHOOK_SECRET`, sent in `X-Xerin-Signature`. The
+  comparison is constant-time, and a `sha256=` prefix is tolerated. When the secret is unset, requests are
+  rejected (503).
+* **Payload:** `{"type": "order.created", "data": {...}}`.
+* **De-duplication:** the docs name no event id field. The receiver uses `id`/`event_id` when present and
+  otherwise a SHA-256 of the raw body.
+
+## Still to confirm with Xerin
+
+* The exact `PUT /inventory`, `/orders/events` and `POST /webhooks` request bodies. The docs list these endpoints
+  but don't show their bodies, so the workspace samples are best guesses.
+* The OAuth token path for partner integrations.
+* Whether webhook events carry an id field.
 
 ## Result statuses
 
 | Status | Meaning |
 |---|---|
-| PASSED | Real HTTP 2xx from the configured Xerin server (or, in mode MOCK, the local check succeeded) |
+| PASSED | Real HTTP 2xx from Xerin (or, in mode MOCK, the local check succeeded) |
 | FAILED | Non-2xx, network error, timeout or auth failure |
 | NOT CONFIGURED | Required environment variables missing; nothing was sent |
 | PENDING | Not yet run |
-| UNSUPPORTED | Reserved for operations confirmed unsupported by Xerin docs |
 
-Modes: `MOCK` (never contacts Xerin), `LIVE_SANDBOX`, `LIVE_PRODUCTION`. The overview cards count live modes only.
-
-## Assumptions to confirm against the official docs
-
-| Area | Current assumption | Where to change |
-|---|---|---|
-| Base URL | `XERIN_BASE_URL` env var (no default) | `.env` |
-| Auth | OAuth 2.0 `client_credentials`, form-encoded, at `XERIN_TOKEN_PATH` (default `/oauth/token`); or a static `XERIN_ACCESS_TOKEN` sent as `Bearer` | `client.py#authenticate` |
-| Token expiry | `expires_in` honoured; cached until 60 s before expiry; re-fetched on demand | `client.py` |
-| Refresh token | Env var accepted but refresh grant **not implemented** until the flow is documented | `client.py` |
-| Products | `GET/POST {PRODUCTS_PATH}`, `GET/PUT/DELETE {PRODUCTS_PATH}/{id}` | `endpoints.py`, `.env` |
-| Product payload | `sku, name, description, price, compare_at_price, currency, quantity, category, status, images, external_reference` | `sync.py#product_payload` |
-| External id | First of `id`, `product_id`, `uuid` (or nested under `data`) | `sync.py#extract_id` |
-| Customers / orders / inventory | `/customers`, `/orders`, `/inventory` listed in the workspace allowlist only; no automated sync yet | `endpoints.py` |
-| Webhooks | Hex HMAC-SHA256 of raw body with `XERIN_WEBHOOK_SECRET`, header `XERIN_WEBHOOK_SIGNATURE_HEADER` (optional `sha256=` prefix); event id from `id`/`event_id` | `webhooks.py` |
-
-When an item is confirmed, update the code and set `"verified": True` in `endpoints.py`.
-
-## Product sync flow
-
-1. Admin saves a product → local DB write (always succeeds independently of Xerin).
-2. `XerinProductMapping` is created/marked `pending`.
-3. Admin clicks the sync icon (Products table) → `POST /api/integration/products/{id}/push/`.
-4. Config check → `NOT CONFIGURED` recorded if missing; nothing sent.
-5. Create (`POST`) when no Xerin id is stored, otherwise update (`PUT`).
-6. Returned id saved; status → `synced` / `failed`; error kept for retry.
-7. The local product is never altered or deleted because of a sync failure.
-
-Order submissions will use `XerinOrderMapping.idempotency_key` (unique) to prevent duplicate remote orders once
-the order endpoint is confirmed.
+Modes are `MOCK` (never contacts Xerin), `LIVE_SANDBOX` and `LIVE_PRODUCTION`. The overview counts live modes only.
+`XERIN_ENVIRONMENT=production` is refused unless `XERIN_ALLOW_PRODUCTION=true`.

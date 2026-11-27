@@ -3,9 +3,9 @@
 An independent single-vendor online store (React + Django) with a separate, admin-only integration layer for
 testing the **Xerin Market** external APIs.
 
-> **Status of the Xerin integration:** the documentation URLs supplied for this project returned HTTP 404, so
-> every Xerin endpoint, auth flow and payload is an **unverified, configurable assumption**. No live Xerin call
-> has been made yet (no credentials). See [docs/XERIN_INTEGRATION.md](docs/XERIN_INTEGRATION.md).
+> **Status of the Xerin integration:** built against the official **Xerin Universal Commerce API v1** docs
+> (API key + secret headers, `GET /ping`, product upsert by `external_id`). No live Xerin call has been made
+> yet, because the store's API key and secret aren't set. See [docs/XERIN_INTEGRATION.md](docs/XERIN_INTEGRATION.md).
 
 | Area | URL (dev) | Who |
 |---|---|---|
@@ -28,8 +28,8 @@ create/edit/delete with multi-image upload (type, size and Pillow checks), speci
 draft/published/archived status, featured and best-seller flags; orders with search, status and date filters and
 status updates; customers with order history; store settings including logo.
 
-**Xerin integration:** connection and auth test, product retrieval, product push (create, then update) with an
-external-id mapping and retry, allowlisted API workspace (method, path, headers, body, then status, headers, body
+**Xerin integration:** `GET /ping` credentials check, product push via `POST /products` (upsert by
+`external_id`, payload-derived `Idempotency-Key`), per-product sync status, external-id mapping and retry, allowlisted API workspace (method, path, headers, body, then status, headers, body
 and time), test history with filters, MOCK adapter suite, HMAC-verified webhook receiver with de-duplication,
 and secret redaction in every log.
 
@@ -79,7 +79,7 @@ proxies `/api` and `/django-admin` to Django.
 ## Tests
 
 ```bash
-cd backend && pytest -q            # 23 tests: auth, products, uploads, cart/checkout, inventory, Xerin adapter, webhooks
+cd backend && pytest -q            # 25 tests: auth, products, uploads, cart/checkout, inventory, Xerin adapter, webhooks
 cd frontend && npm test            # cart logic unit tests
 cd frontend && npm run build       # type-check + production build
 ```
@@ -88,19 +88,25 @@ Xerin tests in `backend/tests/test_xerin.py` are **MOCK tests**: they patch HTTP
 
 ## Connecting to Xerin
 
-1. Get the real API docs and sandbox credentials from Xerin.
-2. Set `XERIN_BASE_URL` and either `XERIN_CLIENT_ID` + `XERIN_CLIENT_SECRET` or `XERIN_ACCESS_TOKEN` in `.env`.
-   Adjust `XERIN_TOKEN_PATH` and `XERIN_PRODUCTS_PATH` if the docs differ.
-3. Restart the backend, open `/integration`, and click **Test connection & auth**.
-4. Results are recorded as `LIVE_SANDBOX`. Only a real 2xx response is shown as `PASSED`.
-5. For production, set `XERIN_ENVIRONMENT=production` **and** `XERIN_ALLOW_PRODUCTION=true`.
+1. In Xerin: **Integrations → Custom store**, enter your site URL, and copy the API key and secret (the secret
+   is shown once).
+2. In `.env`: `XERIN_BASE_URL=https://api.xerinmarketplace.com/api-hub/v1/integrations`, `XERIN_API_KEY=...`,
+   `XERIN_API_SECRET=...`. Set `PUBLIC_MEDIA_BASE_URL` to the backend's public URL if uploaded images should be
+   sent too.
+3. Restart the backend, open `/integration`, and click **Ping Xerin (GET /ping)**. A pass marks the store verified
+   in Xerin.
+4. Push products from Admin → Products (sync icon), then use **Check pushed products' sync status**.
+5. For webhooks, set `XERIN_WEBHOOK_SECRET` and register `https://<backend>/api/webhooks/xerin/` with
+   `POST /webhooks` in the workspace.
+6. Results are recorded as `LIVE_SANDBOX` (or `LIVE_PRODUCTION` when `XERIN_ENVIRONMENT=production` **and**
+   `XERIN_ALLOW_PRODUCTION=true`). Only a real 2xx response is shown as `PASSED`.
 
 ## Environment variables
 
 See [.env.example](.env.example). Key ones: `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`,
-`CORS_ALLOWED_ORIGINS`, `DATABASE_URL`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `XERIN_BASE_URL`, `XERIN_CLIENT_ID`,
-`XERIN_CLIENT_SECRET`, `XERIN_ACCESS_TOKEN`, `XERIN_REFRESH_TOKEN`, `XERIN_WEBHOOK_SECRET`, `XERIN_ENVIRONMENT`,
-`XERIN_ALLOW_PRODUCTION`.
+`CORS_ALLOWED_ORIGINS`, `DATABASE_URL`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `XERIN_BASE_URL`, `XERIN_API_KEY`,
+`XERIN_API_SECRET`, `XERIN_WEBHOOK_SECRET`, `XERIN_ENVIRONMENT`, `XERIN_ALLOW_PRODUCTION`, `PUBLIC_MEDIA_BASE_URL`
+(optional partner OAuth: `XERIN_CLIENT_ID`, `XERIN_CLIENT_SECRET`, `XERIN_TOKEN_PATH`).
 
 ## Project layout
 
@@ -125,18 +131,18 @@ postman/                  Postman collection
 
 | Operation | Status |
 |---|---|
-| Documentation access | Failed: both supplied URLs return 404 |
-| Connection / OAuth token | Implemented and MOCK-tested; **awaiting credentials and docs** |
-| Retrieve products | Implemented; **awaiting credentials and docs** |
-| Create / update product | Implemented with id mapping; **awaiting credentials and docs** |
-| Customers, orders, inventory | Workspace allowlist only; automated sync **awaiting docs** |
-| Webhooks | HMAC receiver implemented; **signing scheme unverified** |
-| Successfully verified against live Xerin | **None yet** |
+| Documentation | Official Universal Commerce API v1 docs received from Xerin |
+| `GET /ping` (API key + secret) | Implemented per docs, MOCK-tested; **awaiting credentials** |
+| `POST /products` upsert + Idempotency-Key | Implemented per docs, MOCK-tested; **awaiting credentials** |
+| `GET /products/{external_id}` status | Implemented per docs, MOCK-tested; **awaiting credentials** |
+| Bulk products, inventory, order events, webhook registration | Client methods / workspace; bodies for inventory, order events and webhook registration not shown in docs |
+| Webhook receiver | HMAC-SHA256 in `X-Xerin-Signature` per docs, MOCK-tested |
+| Successfully verified against live Xerin | **None yet** (no credentials) |
 
 ## Known limitations / remaining work
 
-- Xerin: refresh-token grant, customer/order/inventory sync jobs, delete/archive sync and image upload sync
-  are waiting for the official docs.
+- Xerin: automatic stock push after checkout, scheduled bulk sync and order-event reporting are not automated
+  yet (available manually in the workspace). Uploaded images need `PUBLIC_MEDIA_BASE_URL` to be sent.
 - No real payment provider; online payment is a placeholder.
 - Customer accounts (sign-up/login for shoppers) are not built; checkout is guest checkout.
 - Newsletter form shows a confirmation but does not store sign-ups (no email provider).
