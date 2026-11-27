@@ -1,9 +1,14 @@
-"""Server-side Xerin Market API client.
+"""Server-side client for the Xerin Universal Commerce API v1.
 
-* Credentials are read from environment variables only and never returned to the browser.
-* Every call is timed and stored in ApiTestResult with secrets redacted.
-* Auth flow (OAuth 2.0 client_credentials + refresh_token) is an UNVERIFIED assumption
-  because the official documentation could not be retrieved. See docs/XERIN_INTEGRATION.md.
+Built from the official developer docs supplied by Xerin (see docs/XERIN_INTEGRATION.md):
+
+* Base URL  https://api.xerinmarketplace.com/api-hub/v1/integrations
+* Auth      X-API-Key + X-API-Secret headers on every request (primary), or OAuth 2.0
+            client credentials for partner integrations (token path not documented).
+* GET /ping verifies credentials and marks the store verified in Xerin.
+
+Credentials are read from server environment variables only and never returned to the browser.
+Every call is timed and stored in ApiTestResult with secrets redacted.
 """
 import json
 import time
@@ -15,9 +20,11 @@ from django.core.cache import cache
 from ..models import ApiTestResult
 
 SENSITIVE_KEYS = {"authorization", "client_secret", "access_token", "refresh_token", "password", "secret",
-                  "token", "api_key", "x-api-key", "cookie", "set-cookie"}
+                  "token", "api_key", "api_secret", "x-api-key", "x-api-secret", "cookie", "set-cookie"}
 REDACTED = "***REDACTED***"
 TOKEN_CACHE_KEY = "xerin:access_token"
+# Headers a workspace caller may never set or override.
+PROTECTED_HEADERS = {"authorization", "host", "cookie", "x-api-key", "x-api-secret"}
 
 
 def redact(obj):
@@ -51,6 +58,14 @@ class XerinClient:
         return (ApiTestResult.Mode.PRODUCTION if self.cfg["ENVIRONMENT"] == "production"
                 else ApiTestResult.Mode.SANDBOX)
 
+    @property
+    def uses_api_key(self):
+        return bool(self.cfg["API_KEY"] and self.cfg["API_SECRET"])
+
+    @property
+    def uses_oauth(self):
+        return bool(self.cfg["CLIENT_ID"] and self.cfg["CLIENT_SECRET"])
+
     def config_status(self):
         c = self.cfg
         return {
@@ -58,12 +73,13 @@ class XerinClient:
             "base_url": c["BASE_URL"] or None,
             "environment": c["ENVIRONMENT"],
             "production_allowed": c["ALLOW_PRODUCTION"],
-            "client_credentials_set": bool(c["CLIENT_ID"] and c["CLIENT_SECRET"]),
-            "static_access_token_set": bool(c["ACCESS_TOKEN"]),
-            "refresh_token_set": bool(c["REFRESH_TOKEN"]),
+            "api_key_set": bool(c["API_KEY"]),
+            "api_secret_set": bool(c["API_SECRET"]),
+            "client_credentials_set": self.uses_oauth,
+            "auth_method": "api_key" if self.uses_api_key else ("oauth" if self.uses_oauth else None),
             "webhook_secret_set": bool(c["WEBHOOK_SECRET"]),
-            "token_path": c["TOKEN_PATH"],
-            "documentation_verified": False,
+            "public_media_base_url_set": bool(c["PUBLIC_MEDIA_BASE_URL"]),
+            "documentation_available": True,
         }
 
     def ensure_configured(self):
@@ -71,25 +87,33 @@ class XerinClient:
             raise XerinNotConfigured("XERIN_BASE_URL is not set.")
         if self.cfg["ENVIRONMENT"] == "production" and not self.cfg["ALLOW_PRODUCTION"]:
             raise XerinNotConfigured("Production environment requires XERIN_ALLOW_PRODUCTION=true.")
-        if not (self.cfg["ACCESS_TOKEN"] or (self.cfg["CLIENT_ID"] and self.cfg["CLIENT_SECRET"])):
-            raise XerinNotConfigured("Set XERIN_ACCESS_TOKEN or XERIN_CLIENT_ID + XERIN_CLIENT_SECRET.")
+        if not (self.uses_api_key or self.uses_oauth):
+            raise XerinNotConfigured("Set XERIN_API_KEY + XERIN_API_SECRET (or partner XERIN_CLIENT_ID + "
+                                     "XERIN_CLIENT_SECRET).")
+
+    def _auth_headers(self):
+        if self.uses_api_key:
+            return {"X-API-Key": self.cfg["API_KEY"], "X-API-Secret": self.cfg["API_SECRET"]}
+        return {"Authorization": f"Bearer {self.get_access_token()}"}
 
     # ---- low level ----------------------------------------------------
     def _send(self, method, path, *, json_body=None, data=None, headers=None, name, category, auth=True):
         """Perform one HTTP call and log it. Returns (ApiTestResult, requests.Response|None)."""
         url = self.cfg["BASE_URL"] + "/" + path.lstrip("/")
         hdrs = {"Accept": "application/json", **(headers or {})}
+        if json_body is not None:
+            hdrs.setdefault("Content-Type", "application/json")
         log = dict(name=name, category=category, mode=self.mode, method=method.upper(), endpoint=path,
                    request_payload=redact(json_body if json_body is not None else data),
                    request_headers=redact(hdrs))
         try:
             self.ensure_configured()
             if auth:
-                hdrs["Authorization"] = f"Bearer {self.get_access_token()}"
+                hdrs.update(self._auth_headers())
                 log["request_headers"] = redact(hdrs)
         except XerinNotConfigured as e:
             return ApiTestResult.objects.create(**log, result=ApiTestResult.Result.NOT_CONFIGURED, error=str(e)), None
-        except Exception as e:  # token acquisition failure
+        except Exception as e:  # OAuth token acquisition failure
             return ApiTestResult.objects.create(**log, result=ApiTestResult.Result.FAILED,
                                                 error=f"Authentication failed: {e}"), None
         start = time.perf_counter()
@@ -106,14 +130,12 @@ class XerinClient:
             **log, http_status=resp.status_code, duration_ms=ms,
             response_headers=redact(dict(resp.headers)), response_body=redact_text(resp.text),
             result=ApiTestResult.Result.PASSED if ok else ApiTestResult.Result.FAILED,
-            error="" if ok else f"HTTP {resp.status_code}",
+            error="" if ok else describe_error(resp),
         )
         return result, resp
 
-    # ---- authentication ----------------------------------------------
+    # ---- OAuth (partner integrations only) ------------------------------
     def get_access_token(self, force=False):
-        if self.cfg["ACCESS_TOKEN"] and not (self.cfg["CLIENT_ID"] and self.cfg["CLIENT_SECRET"]):
-            return self.cfg["ACCESS_TOKEN"]
         if not force:
             cached = cache.get(self.token_cache_key)
             if cached:
@@ -121,10 +143,11 @@ class XerinClient:
         return self.authenticate()["access_token"]
 
     def authenticate(self):
-        """UNVERIFIED: assumes RFC 6749 client_credentials at TOKEN_PATH (from the project brief)."""
+        """OAuth 2.0 client_credentials. The docs say it is accepted but do not give the token path,
+        so XERIN_TOKEN_PATH is a configurable assumption. Not needed with API key + secret."""
         self.ensure_configured()
-        if not (self.cfg["CLIENT_ID"] and self.cfg["CLIENT_SECRET"]):
-            raise XerinNotConfigured("Client credentials not set; using static access token only.")
+        if not self.uses_oauth:
+            raise XerinNotConfigured("Partner OAuth client credentials are not set.")
         body = {"grant_type": "client_credentials", "client_id": self.cfg["CLIENT_ID"],
                 "client_secret": self.cfg["CLIENT_SECRET"]}
         result, resp = self._send("POST", self.cfg["TOKEN_PATH"], data=body, name="OAuth token request",
@@ -142,30 +165,63 @@ class XerinClient:
         cache.set(self.token_cache_key, token, max(ttl - 60, 30))  # refresh a minute before expiry
         return {"access_token": token, "expires_in": ttl, "token_type": payload.get("token_type")}
 
-    # ---- high level operations -----------------------------------------
-    def test_connection(self):
-        """Authenticate (if client credentials exist) then call the products list endpoint."""
-        try:
-            self.ensure_configured()
-        except XerinNotConfigured as e:
-            return ApiTestResult.objects.create(
-                name="Connection test", category="auth", mode=self.mode, method="GET",
-                endpoint=self.cfg["PRODUCTS_PATH"], result=ApiTestResult.Result.NOT_CONFIGURED, error=str(e))
+    # ---- documented operations -------------------------------------------
+    def ping(self):
+        """GET /ping: credential and connectivity check. Success marks the store verified in Xerin."""
         cache.delete(self.token_cache_key)
-        result, _ = self._send("GET", self.cfg["PRODUCTS_PATH"], name="Connection test", category="auth")
+        result, _ = self._send("GET", "/ping", name="Ping (credentials check)", category="auth")
         return result
 
-    def list_products(self):
-        return self._send("GET", self.cfg["PRODUCTS_PATH"], name="Retrieve products", category="products")
+    test_connection = ping
 
-    def create_product(self, payload):
-        return self._send("POST", self.cfg["PRODUCTS_PATH"], json_body=payload, name="Create product",
+    def upsert_product(self, payload, idempotency_key=None):
+        """POST /products: create or update, keyed by external_id."""
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+        return self._send("POST", "/products", json_body=payload, headers=headers, name="Push product (upsert)",
                           category="products")
 
-    def update_product(self, xerin_id, payload):
-        return self._send("PUT", f"{self.cfg['PRODUCTS_PATH']}/{xerin_id}", json_body=payload,
-                          name="Update product", category="products")
+    def bulk_products(self, items, idempotency_key=None):
+        """POST /products/bulk: up to 100 products, per-item results."""
+        if len(items) > 100:
+            raise ValueError("Xerin accepts at most 100 products per bulk call.")
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+        return self._send("POST", "/products/bulk", json_body=items, headers=headers,
+                          name=f"Bulk push ({len(items)} products)", category="products")
+
+    def get_product(self, external_id):
+        """GET /products/{external_id}: sync status of one product (404 = not synced yet)."""
+        return self._send("GET", f"/products/{external_id}", name="Product sync status", category="products")
+
+    def update_product(self, external_id, fields):
+        """PUT /products/{external_id}: partial update, only the fields sent."""
+        return self._send("PUT", f"/products/{external_id}", json_body=fields, name="Partial product update",
+                          category="products")
+
+    def set_inventory(self, external_id, stock):
+        """PUT /inventory: set stock for one product. Body field names follow the product schema
+        (external_id, stock); the docs do not show this body explicitly."""
+        return self._send("PUT", "/inventory", json_body={"external_id": str(external_id), "stock": int(stock)},
+                          name="Set inventory", category="inventory")
 
     def raw(self, method, path, body=None, headers=None):
         return self._send(method, path, json_body=body, headers=headers, name="Workspace request",
                           category="workspace")
+
+
+def describe_error(resp):
+    """Human-readable error using the documented Xerin status codes."""
+    meaning = {
+        400: "Validation error", 401: "Missing or invalid API key / secret",
+        403: "Credential valid but missing the required scope", 404: "Not found (external_id not synced yet?)",
+        422: "product_rejected: failed store rules", 429: "Rate limited: back off and retry",
+    }.get(resp.status_code, "Request failed")
+    detail = ""
+    try:
+        body = resp.json()
+        if isinstance(body, dict):
+            detail = body.get("detail") or body.get("message") or body.get("error") or ""
+            if isinstance(detail, (dict, list)):
+                detail = json.dumps(detail)[:500]
+    except ValueError:
+        pass
+    return f"HTTP {resp.status_code}: {meaning}" + (f" ({detail})" if detail else "")
