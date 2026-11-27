@@ -5,8 +5,8 @@ import type { ApiTestResult } from "../../types";
 export function ModeNotice() {
   return (
     <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-      <strong>Unverified API surface.</strong> The Xerin documentation URLs provided for this project returned HTTP 404 when
-      checked, so every endpoint path, auth flow and payload below is a configurable assumption. A result is only{" "}
+      <strong>Built from the official Xerin Universal Commerce API v1 docs</strong>, but not yet confirmed with a live call
+      until you add your store's API key and secret and the ping passes. A result is only{" "}
       <em>PASSED</em> when the real Xerin server returned a 2xx response. <span className="badge ml-1 bg-purple-100 text-purple-800">MOCK</span>{" "}
       results test local code only and never count as live Xerin traffic.
     </div>

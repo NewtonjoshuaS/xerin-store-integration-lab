@@ -44,7 +44,7 @@ export default function Overview() {
       onError: (e) => toast("error", errorMessage(e)),
     });
   const conn = useRun("/integration/test-connection/");
-  const fetchP = useRun("/integration/products/fetch/");
+  const fetchP = useRun("/integration/products/status/");
   const mock = useRun("/integration/mock-suite/");
 
   if (isLoading || !data) return <PageLoader />;
@@ -74,22 +74,22 @@ export default function Overview() {
             <p className="mt-1 text-xs text-gray-500">Read from server environment variables. Secrets are never sent to the browser.</p>
             <div className="mt-3 divide-y divide-gray-100">
               <ConfigRow label="XERIN_BASE_URL" ok={c.base_url_set} />
-              <ConfigRow label="Client ID + secret" ok={c.client_credentials_set} />
-              <ConfigRow label="Static access token" ok={c.static_access_token_set} />
-              <ConfigRow label="Refresh token" ok={c.refresh_token_set} />
+              <ConfigRow label="XERIN_API_KEY" ok={c.api_key_set} />
+              <ConfigRow label="XERIN_API_SECRET" ok={c.api_secret_set} />
+              <ConfigRow label="Partner OAuth (optional)" ok={c.client_credentials_set} />
+              <ConfigRow label="Auth method" ok={!!c.auth_method} value={c.auth_method ?? "none"} />
               <ConfigRow label="Webhook secret" ok={c.webhook_secret_set} />
-              <ConfigRow label="Token path" ok value={c.token_path} />
+              <ConfigRow label="Public media URL (uploaded images)" ok={c.public_media_base_url_set} />
               <ConfigRow label="Production allowed" ok={c.production_allowed} />
-              <ConfigRow label="Docs verified" ok={c.documentation_verified} />
             </div>
           </div>
           <div className="card space-y-3 p-6">
             <h2 className="font-semibold">Quick tests</h2>
             <button className="btn-primary w-full" onClick={() => conn.mutate()} disabled={conn.isPending}>
-              {conn.isPending ? <Spinner className="h-4 w-4 text-white" /> : <PlugZap className="h-4 w-4" />} Test connection & auth
+              {conn.isPending ? <Spinner className="h-4 w-4 text-white" /> : <PlugZap className="h-4 w-4" />} Ping Xerin (GET /ping)
             </button>
             <button className="btn-secondary w-full" onClick={() => fetchP.mutate()} disabled={fetchP.isPending}>
-              {fetchP.isPending ? <Spinner className="h-4 w-4" /> : <Download className="h-4 w-4" />} Retrieve Xerin products
+              {fetchP.isPending ? <Spinner className="h-4 w-4" /> : <Download className="h-4 w-4" />} Check pushed products' sync status
             </button>
             <button className="btn-secondary w-full" onClick={() => mock.mutate()} disabled={mock.isPending}>
               {mock.isPending ? <Spinner className="h-4 w-4" /> : <FlaskConical className="h-4 w-4" />} Run MOCK adapter suite
@@ -108,7 +108,7 @@ export default function Overview() {
           </div>
           <div className="card p-6">
             <h2 className="font-semibold">Webhook events</h2>
-            <p className="mt-1 text-xs text-gray-500">Endpoint: <span className="font-mono">POST /api/webhooks/xerin/</span> · HMAC-SHA256 signature (scheme unverified)</p>
+            <p className="mt-1 text-xs text-gray-500">Endpoint: <span className="font-mono">POST /api/webhooks/xerin/</span> · HMAC-SHA256 of raw body in X-Xerin-Signature · register this URL via POST /webhooks</p>
             <ul className="mt-3 divide-y divide-gray-100 text-sm">
               {!webhooks.data?.length && <li className="py-3 text-gray-500">No webhook events received.</li>}
               {webhooks.data?.map((w) => (

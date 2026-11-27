@@ -8,6 +8,17 @@ import { ModeNotice, ResultPanel } from "./shared";
 
 const CATEGORIES = ["auth", "products", "customers", "orders", "inventory"];
 
+// Example bodies taken from the official Xerin Universal Commerce API v1 docs.
+const SAMPLE_BODIES: Record<string, string> = {
+  "products.upsert": JSON.stringify({ external_id: "12345", name: "Samsung Galaxy A15", sku: "SG-A15-128", price: 320000, sale_price: 289000, currency: "TZS", stock: 40, category: "Phones", images: ["https://your-site.com/img/a15-front.jpg"] }, null, 2),
+  "products.bulk": JSON.stringify([{ external_id: "12345", name: "Samsung Galaxy A15", price: 320000, stock: 40 }], null, 2),
+  "products.update": JSON.stringify({ price: 310000 }, null, 2),
+  "inventory.set": JSON.stringify({ external_id: "12345", stock: 38 }, null, 2),
+  "inventory.bulk": JSON.stringify([{ external_id: "12345", stock: 38 }], null, 2),
+  "orders.events": JSON.stringify({ order_id: "XRN-1001", event: "shipped" }, null, 2),
+  "webhooks.create": JSON.stringify({ url: "https://your-backend.example.com/api/webhooks/xerin/" }, null, 2),
+};
+
 export default function Workspace() {
   const qc = useQueryClient();
   const { data: endpoints } = useQuery({ queryKey: ["xerin-endpoints"], queryFn: async () => (await api.get<XerinEndpoint[]>("/integration/endpoints/")).data });
@@ -33,7 +44,7 @@ export default function Workspace() {
   const pick = (e: XerinEndpoint) => {
     setMethod(e.method);
     setPath(e.path);
-    setBody(["POST", "PUT", "PATCH"].includes(e.method) && e.key !== "auth.token" ? '{\n  "name": "Sample product"\n}' : "");
+    setBody(SAMPLE_BODIES[e.key] ?? "");
   };
 
   const submit = (ev: FormEvent) => {
@@ -63,7 +74,7 @@ export default function Workspace() {
                   <button key={e.key} onClick={() => pick(e)} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-gray-100">
                     <span className="w-14 font-mono text-xs font-semibold">{e.method}</span>
                     <span className="flex-1 truncate font-mono text-xs">{e.path}</span>
-                    {!e.verified && <span className="badge bg-amber-100 text-amber-800" title="Not verified against official docs">?</span>}
+                    {!e.verified && <span className="badge bg-amber-100 text-amber-800" title="Not in the official Xerin docs">?</span>}
                   </button>
                 ))}
               </div>
