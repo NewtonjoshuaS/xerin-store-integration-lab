@@ -11,8 +11,8 @@ from apps.catalog.models import Product
 
 from .mock_suite import run_mock_suite
 from .models import ApiTestResult, WebhookEvent, XerinProductMapping
-from .sync import push_product
-from .xerin.client import XerinClient
+from .sync import check_product_status, push_product
+from .xerin.client import PROTECTED_HEADERS, XerinClient
 from .xerin.endpoints import allowed_endpoints, match_allowed
 
 
@@ -52,8 +52,17 @@ def test_connection(request):
 @api_view(["POST"])
 @permission_classes([IsAdminUser])
 def fetch_products(request):
-    result, resp = XerinClient().list_products()
-    return Response(ApiTestResultSerializer(result).data)
+    """Xerin has no "list products" endpoint; check GET /products/{external_id} for pushed products."""
+    ids = request.data.get("product_ids") if hasattr(request.data, "get") else None
+    mappings = XerinProductMapping.objects.exclude(xerin_id="").select_related("product")
+    if ids:
+        mappings = mappings.filter(product_id__in=[int(i) for i in ids if str(i).isdigit()])
+    mappings = list(mappings.order_by("-last_synced_at")[:20])
+    if not mappings:
+        return Response({"detail": "No products have been pushed to Xerin yet. Push one from Admin > Products "
+                                   "(sync icon), then check its status here."}, status=400)
+    results = [check_product_status(m.product) for m in mappings]
+    return Response(ApiTestResultSerializer(results, many=True).data)
 
 
 @api_view(["POST"])
@@ -95,7 +104,7 @@ def workspace_request(request):
     if not isinstance(headers, dict):
         return Response({"detail": "Headers must be a JSON object."}, status=400)
     # Callers cannot override auth or host headers.
-    headers = {k: str(v) for k, v in headers.items() if k.lower() not in {"authorization", "host", "cookie"}}
+    headers = {k: str(v) for k, v in headers.items() if k.lower() not in PROTECTED_HEADERS}
     result, _ = XerinClient().raw(method, path, body=body, headers=headers)
     result.name = f"Workspace: {entry['key']}"
     result.category = entry["category"]
