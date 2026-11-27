@@ -107,18 +107,23 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 MAX_IMAGE_UPLOAD_BYTES = 5 * 1024 * 1024
 
 # ---- Xerin Market integration (all values UNVERIFIED until official docs are confirmed) ----
+# Xerin Universal Commerce API v1 (official docs supplied by Xerin; see docs/XERIN_INTEGRATION.md)
 XERIN = {
     "BASE_URL": os.getenv("XERIN_BASE_URL", "").rstrip("/"),
+    # Primary auth: per-store API key + secret sent as X-API-Key / X-API-Secret headers.
+    "API_KEY": os.getenv("XERIN_API_KEY", ""),
+    "API_SECRET": os.getenv("XERIN_API_SECRET", ""),
+    # Optional partner auth: OAuth 2.0 client credentials (token path is not given in the docs).
     "CLIENT_ID": os.getenv("XERIN_CLIENT_ID", ""),
     "CLIENT_SECRET": os.getenv("XERIN_CLIENT_SECRET", ""),
-    "ACCESS_TOKEN": os.getenv("XERIN_ACCESS_TOKEN", ""),
-    "REFRESH_TOKEN": os.getenv("XERIN_REFRESH_TOKEN", ""),
+    "TOKEN_PATH": os.getenv("XERIN_TOKEN_PATH", "/oauth/token"),
     "WEBHOOK_SECRET": os.getenv("XERIN_WEBHOOK_SECRET", ""),
     "WEBHOOK_SIGNATURE_HEADER": os.getenv("XERIN_WEBHOOK_SIGNATURE_HEADER", "X-Xerin-Signature"),
     "ENVIRONMENT": os.getenv("XERIN_ENVIRONMENT", "sandbox"),
     "ALLOW_PRODUCTION": env_bool("XERIN_ALLOW_PRODUCTION", False),
-    "TOKEN_PATH": os.getenv("XERIN_TOKEN_PATH", "/oauth/token"),
-    "PRODUCTS_PATH": os.getenv("XERIN_PRODUCTS_PATH", "/products"),
+    "CURRENCY": os.getenv("XERIN_CURRENCY", "TZS"),
+    # Public origin of this backend, used to turn uploaded images into absolute URLs Xerin can fetch.
+    "PUBLIC_MEDIA_BASE_URL": os.getenv("PUBLIC_MEDIA_BASE_URL", "").rstrip("/"),
     "TIMEOUT": float(os.getenv("XERIN_TIMEOUT", "15")),
 }
 
