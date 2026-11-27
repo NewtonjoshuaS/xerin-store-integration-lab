@@ -50,7 +50,7 @@ flowchart LR
 | Frontend | React 18, TypeScript 5, Vite 6, Tailwind CSS 4, React Router 6, TanStack Query 5, Axios, lucide-react |
 | Backend | Python 3.12, Django 5.1, Django REST Framework 3.15, django-cors-headers, Pillow, requests |
 | Database | PostgreSQL 16 (production / Docker), or SQLite when `DATABASE_URL` is unset |
-| Serving | Gunicorn behind Nginx (Docker), with Nginx serving the built SPA, `/media` and `/static` |
+| Hosting | Vercel (SPA), Render (Gunicorn + WhiteNoise for `/static`), Supabase (PostgreSQL, optional Storage for media). Optional Docker/Nginx for self-hosting |
 | Tests | pytest + pytest-django (backend), Vitest (frontend) |
 
 ## Repository layout

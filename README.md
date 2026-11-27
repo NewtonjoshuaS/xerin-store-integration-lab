@@ -6,7 +6,7 @@
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-25%20backend%20%2B%203%20frontend%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-29%20backend%20%2B%203%20frontend%20passing-brightgreen)
 
 An independent single-vendor online store built with React and Django. It includes an admin dashboard and a
 separate, admin-only layer that connects the store to **Xerin Market** through the official **Xerin Universal
@@ -27,6 +27,7 @@ Commerce API v1**.
 - [Documentation](#documentation)
 - [Features](#features)
 - [Quick start](#quick-start)
+- [Hosting](#hosting)
 - [Docker](#docker)
 - [Tests](#tests)
 - [Connecting to Xerin](#connecting-to-xerin)
@@ -42,7 +43,7 @@ Commerce API v1**.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System diagram, tech stack, data model, checkout and sync flows, security model |
 | [docs/API.md](docs/API.md) | Every REST endpoint with parameters, request bodies and example responses |
 | [docs/XERIN_INTEGRATION.md](docs/XERIN_INTEGRATION.md) | Xerin auth, endpoints, field mapping, idempotency, errors, webhooks, open questions |
-| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Docker Compose, or Vercel + Render + Supabase, plus a go-live checklist |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Step-by-step hosting on Supabase (database) + Render (API) + Vercel (frontend) |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Dev setup, where code goes, integration rules, code and commit style |
 | [SECURITY.md](SECURITY.md) | Reporting vulnerabilities and handling Xerin credentials |
 | [Postman collection](postman/xerin-store-lab.postman_collection.json) | Ready-made requests for every endpoint |
@@ -120,6 +121,12 @@ example with `python manage.py changepassword admin`.
 Without `DATABASE_URL`, the backend uses SQLite. For PostgreSQL, set
 `DATABASE_URL=postgres://user:pass@host:5432/dbname` and then run `migrate` and `seed_store`.
 
+## Hosting
+
+The project is set up for **Supabase** (PostgreSQL), **Render** (Django API, via [`render.yaml`](render.yaml)) and
+**Vercel** (React frontend, via [`frontend/vercel.json`](frontend/vercel.json)). You don't need Docker. Follow
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) step by step.
+
 ## Docker
 
 ```bash
@@ -135,7 +142,7 @@ hosting options, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 ## Tests
 
 ```bash
-cd backend && pytest -q            # 25 tests: auth, products, uploads, checkout, inventory, Xerin adapter, webhooks
+cd backend && pytest -q            # 29 tests: auth, products, uploads, checkout, inventory, Xerin adapter, webhooks
 cd frontend && npm test            # cart logic unit tests
 cd frontend && npm run build       # type-check + production build
 ```
@@ -212,5 +219,4 @@ For a guided tour, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - Shoppers have no accounts (sign-up/login), so checkout is guest-only.
 - The newsletter form shows a confirmation but doesn't store sign-ups, because there is no email provider.
 - The delivery fee is fixed at zero, and there are no tax rules.
-- Hosting on Vercel/Render needs the fixes listed in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#before-going-live).
-- Docker files are provided but were not run in the build environment.
+- Docker files are optional (for self-hosting) and were not run in the build environment.
