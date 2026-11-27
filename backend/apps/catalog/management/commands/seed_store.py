@@ -57,18 +57,28 @@ PRODUCTS = [
 class Command(BaseCommand):
     help = "Seed categories, sample products, store settings and an admin user (idempotent)."
 
+    def add_arguments(self, parser):
+        parser.add_argument("--force-products", action="store_true",
+                            help="Reset the sample products to their seed values even if the catalog has data.")
+
     @transaction.atomic
     def handle(self, *args, **opts):
+        """Safe to run on every deploy: sample products are only added to an empty catalog (or with
+        --force-products), so admin edits are never overwritten; the admin user is created only if missing."""
         StoreSettings.load()
-        cats = {}
-        for sku, name, cat, price, compare, qty, featured, best, img, desc, specs in PRODUCTS:
-            cats.setdefault(cat, Category.objects.get_or_create(name=cat)[0])
-            p, created = Product.objects.update_or_create(sku=sku, defaults=dict(
-                name=name, category=cats[cat], price=Decimal(price),
-                compare_at_price=Decimal(compare) if compare else None, quantity=qty, is_featured=featured,
-                is_bestseller=best, description=desc, specifications=specs, status=Product.Status.PUBLISHED))
-            if created or not p.images.exists():
-                ProductImage.objects.create(product=p, image_url=U.format(img), alt_text=name)
+        if opts["force_products"] or not Product.objects.exists():
+            cats = {}
+            for sku, name, cat, price, compare, qty, featured, best, img, desc, specs in PRODUCTS:
+                cats.setdefault(cat, Category.objects.get_or_create(name=cat)[0])
+                p, created = Product.objects.update_or_create(sku=sku, defaults=dict(
+                    name=name, category=cats[cat], price=Decimal(price),
+                    compare_at_price=Decimal(compare) if compare else None, quantity=qty, is_featured=featured,
+                    is_bestseller=best, description=desc, specifications=specs, status=Product.Status.PUBLISHED))
+                if created or not p.images.exists():
+                    ProductImage.objects.create(product=p, image_url=U.format(img), alt_text=name)
+            self.stdout.write(self.style.SUCCESS(f"Seeded {len(PRODUCTS)} products in {len(cats)} categories."))
+        else:
+            self.stdout.write("Catalog already has products; sample products skipped.")
         User = get_user_model()
         username = os.getenv("ADMIN_USERNAME", "admin")
         password = os.getenv("ADMIN_PASSWORD", "ChangeMe-Admin-2026")
@@ -76,4 +86,3 @@ class Command(BaseCommand):
             User.objects.create_superuser(username=username, email=os.getenv("ADMIN_EMAIL", "admin@example.com"),
                                           password=password)
             self.stdout.write(self.style.WARNING(f"Created admin '{username}'. Change the password after first login."))
-        self.stdout.write(self.style.SUCCESS(f"Seeded {len(PRODUCTS)} products in {len(cats)} categories."))
