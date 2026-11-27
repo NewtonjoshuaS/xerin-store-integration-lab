@@ -1,0 +1,67 @@
+# Render Blueprint for the Django backend.
+# Render dashboard -> New -> Blueprint -> pick this repository. Fill in the values marked sync: false.
+# The database is Supabase PostgreSQL (DATABASE_URL); see docs/DEPLOYMENT.md.
+services:
+  - type: web
+    name: xerin-store-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: >-
+      pip install -r requirements.txt &&
+      python manage.py collectstatic --noinput &&
+      python manage.py migrate --noinput &&
+      python manage.py seed_store
+    startCommand: gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 60
+    healthCheckPath: /api/settings/
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: DJANGO_DEBUG
+        value: "false"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      # Supabase Session pooler URI (port 5432) with ?sslmode=require
+      - key: DATABASE_URL
+        sync: false
+      # Your Vercel URL, e.g. https://xerin-store.vercel.app (comma-separate several)
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      # Same Vercel URL plus the Render URL, for the Django admin login form
+      - key: CSRF_TRUSTED_ORIGINS
+        sync: false
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      # --- Xerin ---
+      - key: XERIN_BASE_URL
+        value: https://api.xerinmarketplace.com/api-hub/v1/integrations
+      - key: XERIN_API_KEY
+        sync: false
+      - key: XERIN_API_SECRET
+        sync: false
+      - key: XERIN_WEBHOOK_SECRET
+        sync: false
+      - key: XERIN_ENVIRONMENT
+        value: sandbox
+      - key: XERIN_ALLOW_PRODUCTION
+        value: "false"
+      # Public URL of this backend, e.g. https://xerin-store-api.onrender.com
+      - key: PUBLIC_MEDIA_BASE_URL
+        sync: false
+      # --- Optional: Supabase Storage for uploaded images (survives redeploys) ---
+      - key: AWS_STORAGE_BUCKET_NAME
+        sync: false
+      - key: AWS_S3_ENDPOINT_URL
+        sync: false
+      - key: AWS_S3_REGION_NAME
+        sync: false
+      - key: AWS_S3_CUSTOM_DOMAIN
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
