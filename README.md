@@ -1,45 +1,100 @@
 # Xerin Store Integration Lab
 
-An independent single-vendor online store (React + Django) with a separate, admin-only integration layer for
-testing the **Xerin Market** external APIs.
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![Django](https://img.shields.io/badge/Django-5.1-092E20?logo=django&logoColor=white)
+![DRF](https://img.shields.io/badge/DRF-3.15-A30000)
+![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-25%20backend%20%2B%203%20frontend%20passing-brightgreen)
 
-> **Status of the Xerin integration:** built against the official **Xerin Universal Commerce API v1** docs
-> (API key + secret headers, `GET /ping`, product upsert by `external_id`). No live Xerin call has been made
-> yet, because the store's API key and secret aren't set. See [docs/XERIN_INTEGRATION.md](docs/XERIN_INTEGRATION.md).
+An independent single-vendor online store built with React and Django. It includes an admin dashboard and a
+separate, admin-only layer that connects the store to **Xerin Market** through the official **Xerin Universal
+Commerce API v1**.
 
-| Area | URL (dev) | Who |
-|---|---|---|
-| Storefront | `http://localhost:5173/` | Public |
-| Admin dashboard | `http://localhost:5173/admin` | Staff users |
-| Xerin integration dashboard | `http://localhost:5173/integration` | Staff users |
-| REST API | `http://localhost:8000/api/` | — |
-| Django admin (fallback) | `http://localhost:8000/django-admin/` | Superusers |
+* **Customers** browse products, add them to a cart and check out with Cash on Delivery.
+* **Staff** manage products, orders and customers in the admin dashboard.
+* **Staff** push products to Xerin, check their sync status and test any documented Xerin endpoint from the
+  integration dashboard. Every request is logged, with secrets redacted.
+
+> **Xerin status:** the integration follows the official API docs (API key + secret headers, `GET /ping`,
+> product upsert by `external_id`, Idempotency-Key, signed webhooks). It is covered by MOCK tests. It **has not
+> yet been confirmed with a live call**, because that needs the store's API key and secret. Details are in
+> [docs/XERIN_INTEGRATION.md](docs/XERIN_INTEGRATION.md).
+
+## Contents
+
+- [Documentation](#documentation)
+- [Features](#features)
+- [Quick start](#quick-start)
+- [Docker](#docker)
+- [Tests](#tests)
+- [Connecting to Xerin](#connecting-to-xerin)
+- [Configuration](#configuration)
+- [Project layout](#project-layout)
+- [Xerin verification status](#xerin-verification-status)
+- [Known limitations](#known-limitations)
+
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System diagram, tech stack, data model, checkout and sync flows, security model |
+| [docs/API.md](docs/API.md) | Every REST endpoint with parameters, request bodies and example responses |
+| [docs/XERIN_INTEGRATION.md](docs/XERIN_INTEGRATION.md) | Xerin auth, endpoints, field mapping, idempotency, errors, webhooks, open questions |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Docker Compose, or Vercel + Render + Supabase, plus a go-live checklist |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Dev setup, where code goes, integration rules, code and commit style |
+| [SECURITY.md](SECURITY.md) | Reporting vulnerabilities and handling Xerin credentials |
+| [Postman collection](postman/xerin-store-lab.postman_collection.json) | Ready-made requests for every endpoint |
 
 ## Features
 
-**Storefront:** homepage (hero, featured, new arrivals, best sellers, categories, promo banners, newsletter,
-footer), search, category and price filters, sorting, pagination, quick view, product page with gallery,
-specifications, stock and related products, persistent cart (localStorage), checkout with Tanzanian
-regions, Cash on Delivery, and a clearly labelled online-payment placeholder that is never marked paid.
-Orders get unique numbers (`XL-YYMMDD-XXXXXX`) and a confirmation page.
+| Area | URL (dev) | Who | Highlights |
+|---|---|---|---|
+| Storefront | `http://localhost:5173/` | Public | Hero, featured, new arrivals, best sellers, search, filters, quick view, gallery, cart, checkout |
+| Admin dashboard | `http://localhost:5173/admin` | Staff | Sales stats and chart, product CRUD with image upload, orders, customers, store settings |
+| Xerin integration | `http://localhost:5173/integration` | Staff | Ping, product push and status, API workspace, request history, MOCK suite, webhooks |
+| REST API | `http://localhost:8000/api/` | — | See [docs/API.md](docs/API.md) |
+| Django admin | `http://localhost:8000/django-admin/` | Superusers | Fallback data access |
 
-**Admin:** token login, dashboard (sales, orders, products, customers, 14-day sales chart, recent orders), product
-create/edit/delete with multi-image upload (type, size and Pillow checks), specifications, categories,
-draft/published/archived status, featured and best-seller flags; orders with search, status and date filters and
-status updates; customers with order history; store settings including logo.
+**Storefront:**
 
-**Xerin integration:** `GET /ping` credentials check, product push via `POST /products` (upsert by
-`external_id`, payload-derived `Idempotency-Key`), per-product sync status, external-id mapping and retry, allowlisted API workspace (method, path, headers, body, then status, headers, body
-and time), test history with filters, MOCK adapter suite, HMAC-verified webhook receiver with de-duplication,
-and secret redaction in every log.
+* Pages: homepage sections (hero, categories, promo banners, newsletter), a product page with specifications,
+  stock and related products, and an order confirmation page.
+* Shopping: a cart saved in the browser, and checkout with Tanzanian regions.
+* Payment: Cash on Delivery, plus a clearly labelled online-payment placeholder that never marks an order paid.
+* Orders get unique numbers (`XL-YYMMDD-XXXXXX`).
 
-**Security:** password hashing (Django), token auth, staff-only admin and integration APIs, DRF throttling
-(login 10/min), CORS allowlist, row locking at checkout to prevent overselling, upload validation, no stack
-traces returned to clients, and production Xerin calls blocked unless explicitly allowed.
+**Admin:**
 
-## Quick start (local, no Docker)
+* Token login.
+* Products: draft/published/archived status, featured and best-seller flags, specifications, categories, and
+  multi-image upload with type, size and image-decode checks.
+* Orders: search, status and date filters, and status updates.
+* Customers with their order history.
+* Store settings, including the logo.
 
-Requirements: Python 3.12+, Node 20+.
+**Xerin integration:**
+
+* `GET /ping` credentials check.
+* Product push with `POST /products`: upsert by `external_id`, with an `Idempotency-Key` derived from the payload.
+* Per-product sync status, external-id mapping and retry.
+* An allowlisted API workspace that shows the request and response headers, body and timing.
+* Filterable test history and a MOCK adapter suite.
+* An HMAC-verified webhook receiver with de-duplication.
+* Secret redaction in every log.
+
+**Security:**
+
+* Hashed passwords, token auth, and staff-only admin and integration APIs.
+* Throttling, with login limited to 10/min, and a CORS allowlist.
+* Row locking at checkout to prevent overselling, and upload validation.
+* Safe error responses with no stack traces.
+* Production Xerin calls blocked unless explicitly allowed.
+
+## Quick start
+
+Requirements: Python 3.12+ and Node 20+.
 
 ```bash
 cp .env.example .env               # edit values as needed
@@ -59,13 +114,13 @@ npm install
 npm run dev                        # http://localhost:5173 (proxies /api and /media to :8000)
 ```
 
-Default admin from `.env.example`: `admin` / `ChangeMe-Admin-2026`. **Change it after first login**, for example
-with `python manage.py changepassword admin`.
+The default admin from `.env.example` is `admin` / `ChangeMe-Admin-2026`. **Change it after first login**, for
+example with `python manage.py changepassword admin`.
 
-Without `DATABASE_URL` the backend uses SQLite. For PostgreSQL set
-`DATABASE_URL=postgres://user:pass@host:5432/dbname`, then run `migrate` and `seed_store`.
+Without `DATABASE_URL`, the backend uses SQLite. For PostgreSQL, set
+`DATABASE_URL=postgres://user:pass@host:5432/dbname` and then run `migrate` and `seed_store`.
 
-## Docker (PostgreSQL + Gunicorn + Nginx)
+## Docker
 
 ```bash
 cp .env.example .env
@@ -73,40 +128,47 @@ docker compose up --build
 # open http://localhost:8080
 ```
 
-The backend container runs migrations, `collectstatic` and `seed_store` on start. Nginx serves the built SPA and
-proxies `/api` and `/django-admin` to Django.
+This runs PostgreSQL, Django under Gunicorn, and Nginx. The backend container runs migrations, `collectstatic`
+and `seed_store` on start. Nginx serves the built SPA and proxies `/api` and `/django-admin` to Django. For
+hosting options, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Tests
 
 ```bash
-cd backend && pytest -q            # 25 tests: auth, products, uploads, cart/checkout, inventory, Xerin adapter, webhooks
+cd backend && pytest -q            # 25 tests: auth, products, uploads, checkout, inventory, Xerin adapter, webhooks
 cd frontend && npm test            # cart logic unit tests
 cd frontend && npm run build       # type-check + production build
 ```
 
-Xerin tests in `backend/tests/test_xerin.py` are **MOCK tests**: they patch HTTP and never contact Xerin.
+The Xerin tests in `backend/tests/test_xerin.py` are **MOCK tests**. They patch HTTP and never contact Xerin.
 
 ## Connecting to Xerin
 
-1. In Xerin: **Integrations → Custom store**, enter your site URL, and copy the API key and secret (the secret
-   is shown once).
-2. In `.env`: `XERIN_BASE_URL=https://api.xerinmarketplace.com/api-hub/v1/integrations`, `XERIN_API_KEY=...`,
-   `XERIN_API_SECRET=...`. Set `PUBLIC_MEDIA_BASE_URL` to the backend's public URL if uploaded images should be
-   sent too.
-3. Restart the backend, open `/integration`, and click **Ping Xerin (GET /ping)**. A pass marks the store verified
-   in Xerin.
-4. Push products from Admin → Products (sync icon), then use **Check pushed products' sync status**.
+1. In Xerin, go to **Integrations → Custom store**, enter your site URL and copy the API key and secret. The
+   secret is shown only once.
+2. In `.env`, set `XERIN_BASE_URL=https://api.xerinmarketplace.com/api-hub/v1/integrations`, `XERIN_API_KEY=...`
+   and `XERIN_API_SECRET=...`. If uploaded images should be sent too, set `PUBLIC_MEDIA_BASE_URL` to the
+   backend's public URL.
+3. Restart the backend, open `/integration` and click **Ping Xerin (GET /ping)**. A pass marks the store as
+   verified in Xerin.
+4. Push products from Admin → Products (the sync icon), then use **Check pushed products' sync status**.
 5. For webhooks, set `XERIN_WEBHOOK_SECRET` and register `https://<backend>/api/webhooks/xerin/` with
    `POST /webhooks` in the workspace.
-6. Results are recorded as `LIVE_SANDBOX` (or `LIVE_PRODUCTION` when `XERIN_ENVIRONMENT=production` **and**
-   `XERIN_ALLOW_PRODUCTION=true`). Only a real 2xx response is shown as `PASSED`.
+6. Results are recorded as `LIVE_SANDBOX`. They are recorded as `LIVE_PRODUCTION` only when
+   `XERIN_ENVIRONMENT=production` **and** `XERIN_ALLOW_PRODUCTION=true`. Only a real 2xx response is shown as
+   `PASSED`.
 
-## Environment variables
+## Configuration
 
-See [.env.example](.env.example). Key ones: `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`,
-`CORS_ALLOWED_ORIGINS`, `DATABASE_URL`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `XERIN_BASE_URL`, `XERIN_API_KEY`,
-`XERIN_API_SECRET`, `XERIN_WEBHOOK_SECRET`, `XERIN_ENVIRONMENT`, `XERIN_ALLOW_PRODUCTION`, `PUBLIC_MEDIA_BASE_URL`
-(optional partner OAuth: `XERIN_CLIENT_ID`, `XERIN_CLIENT_SECRET`, `XERIN_TOKEN_PATH`).
+All settings come from environment variables. See [.env.example](.env.example).
+
+| Group | Variables |
+|---|---|
+| Django | `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS` |
+| Database | `DATABASE_URL` (empty = SQLite), plus `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` for Docker |
+| Admin seed | `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_EMAIL` |
+| Xerin | `XERIN_BASE_URL`, `XERIN_API_KEY`, `XERIN_API_SECRET`, `XERIN_WEBHOOK_SECRET`, `XERIN_ENVIRONMENT`, `XERIN_ALLOW_PRODUCTION`, `XERIN_CURRENCY`, `PUBLIC_MEDIA_BASE_URL`, `XERIN_TIMEOUT` |
+| Xerin partner OAuth (optional) | `XERIN_CLIENT_ID`, `XERIN_CLIENT_SECRET`, `XERIN_TOKEN_PATH` |
 
 ## Project layout
 
@@ -123,28 +185,32 @@ frontend/src/
   pages/store|admin|integration/
   components/ contexts/ hooks/ services/ lib/ types/
 docker/                   Dockerfiles + nginx.conf
-docs/                     Xerin integration design and verification status
+docs/                     architecture, API reference, Xerin integration, deployment
 postman/                  Postman collection
 ```
 
-## Xerin API verification summary
+For a guided tour, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Xerin verification status
 
 | Operation | Status |
 |---|---|
 | Documentation | Official Universal Commerce API v1 docs received from Xerin |
-| `GET /ping` (API key + secret) | Implemented per docs, MOCK-tested; **awaiting credentials** |
-| `POST /products` upsert + Idempotency-Key | Implemented per docs, MOCK-tested; **awaiting credentials** |
-| `GET /products/{external_id}` status | Implemented per docs, MOCK-tested; **awaiting credentials** |
-| Bulk products, inventory, order events, webhook registration | Client methods / workspace; bodies for inventory, order events and webhook registration not shown in docs |
-| Webhook receiver | HMAC-SHA256 in `X-Xerin-Signature` per docs, MOCK-tested |
-| Successfully verified against live Xerin | **None yet** (no credentials) |
+| `GET /ping` (API key + secret) | Implemented per the docs and MOCK-tested. **Awaiting credentials** |
+| `POST /products` upsert + Idempotency-Key | Implemented per the docs and MOCK-tested. **Awaiting credentials** |
+| `GET /products/{external_id}` status | Implemented per the docs and MOCK-tested. **Awaiting credentials** |
+| Bulk products, inventory, order events, webhook registration | Client methods or workspace. The docs don't show the bodies for inventory, order events and webhook registration |
+| Webhook receiver | HMAC-SHA256 in `X-Xerin-Signature` per the docs, MOCK-tested |
+| Verified against live Xerin | **None yet** (no credentials) |
 
-## Known limitations / remaining work
+## Known limitations
 
-- Xerin: automatic stock push after checkout, scheduled bulk sync and order-event reporting are not automated
-  yet (available manually in the workspace). Uploaded images need `PUBLIC_MEDIA_BASE_URL` to be sent.
-- No real payment provider; online payment is a placeholder.
-- Customer accounts (sign-up/login for shoppers) are not built; checkout is guest checkout.
-- Newsletter form shows a confirmation but does not store sign-ups (no email provider).
-- Delivery fee is fixed at zero; no tax rules.
-- Docker files are provided but were not run in the build environment .
+- Xerin: stock is not pushed automatically after checkout, and bulk sync and order-event reporting are not
+  scheduled. They are available manually in the workspace. Uploaded images need `PUBLIC_MEDIA_BASE_URL` before
+  they can be sent.
+- There is no real payment provider. Online payment is a placeholder.
+- Shoppers have no accounts (sign-up/login), so checkout is guest-only.
+- The newsletter form shows a confirmation but doesn't store sign-ups, because there is no email provider.
+- The delivery fee is fixed at zero, and there are no tax rules.
+- Hosting on Vercel/Render needs the fixes listed in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#before-going-live).
+- Docker files are provided but were not run in the build environment.
