@@ -43,8 +43,12 @@ def image_urls(product):
     for img in product.images.all():
         if img.image_url:
             urls.append(img.image_url)
-        elif img.image and base:
-            urls.append(base + img.image.url)
+        elif img.image:
+            url = img.image.url
+            if url.startswith("http"):  # object storage (e.g. Supabase Storage) already gives a public URL
+                urls.append(url)
+            elif base:
+                urls.append(base + url)
     return urls[:20]
 
 
