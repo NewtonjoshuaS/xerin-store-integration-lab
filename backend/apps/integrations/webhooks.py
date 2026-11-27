@@ -1,10 +1,11 @@
 """Xerin webhook receiver.
 
-UNVERIFIED SCHEME: Xerin's signing method is not documented in material we could access.
-We implement the most common pattern - hex HMAC-SHA256 of the raw body using
-XERIN_WEBHOOK_SECRET, sent in the header named by XERIN_WEBHOOK_SIGNATURE_HEADER
-(optionally prefixed "sha256="). Adjust once the official spec is confirmed.
-Requests are rejected when no secret is configured.
+Per the official docs: every delivery is signed with a hex HMAC-SHA256 of the raw request body
+using your webhook secret, sent in the X-Xerin-Signature header. Payload: {"type": "order.created",
+"data": {...}}. A "sha256=" prefix is also tolerated. Requests are rejected when no secret is set.
+
+The docs do not name an event id field, so de-duplication uses `id`/`event_id` when present and
+otherwise a SHA-256 of the raw body (an identical redelivery is ignored).
 """
 import hashlib
 import hmac
@@ -43,11 +44,13 @@ def xerin_webhook(request):
         return Response({"detail": "Invalid signature."}, status=401)
     try:
         payload = json.loads(body)
-        event_id = str(payload.get("id") or payload.get("event_id") or "")
-    except (ValueError, AttributeError):
+        if not isinstance(payload, dict):
+            raise ValueError
+    except ValueError:
         return Response({"detail": "Invalid JSON payload."}, status=400)
+    event_id = str(payload.get("id") or payload.get("event_id") or "")[:120]
     if not event_id:
-        return Response({"detail": "Missing event id."}, status=400)
+        event_id = "body-" + hashlib.sha256(body).hexdigest()[:40]
     try:
         with transaction.atomic():
             event = WebhookEvent.objects.create(event_id=event_id, event_type=str(payload.get("type", ""))[:80],
