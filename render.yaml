@@ -6,8 +6,8 @@ services:
     name: xerin-store-api
     runtime: python
     plan: free
-    # Keep the API next to the database (Neon AWS Europe Central 1 / Frankfurt) and close to Tanzania.
-    region: frankfurt
+    # Keep the API next to the Neon database (AWS US East 1, N. Virginia).
+    region: virginia
     rootDir: backend
     buildCommand: >-
       pip install -r requirements.txt &&
@@ -23,7 +23,7 @@ services:
         value: "false"
       - key: DJANGO_SECRET_KEY
         generateValue: true
-      # Neon connection string (pooling off), or a Supabase Session pooler URI; must include sslmode=require
+      # Neon DATABASE_URL_UNPOOLED (direct, not -pooler), or a Supabase Session pooler URI; must include sslmode=require
       - key: DATABASE_URL
         sync: false
       # Your Vercel URL, e.g. https://xerin-store.vercel.app (comma-separate several)
